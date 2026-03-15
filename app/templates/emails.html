@@ -1,0 +1,367 @@
+{% extends "base.html" %}
+{% block title %}Emails - {{ account.email }}{% endblock %}
+{% block page_title %}{{ account.email }}{% endblock %}
+
+{% block content %}
+<div class="email-layout">
+    <aside class="folder-list">
+        <h3>Folders</h3>
+        {% for folder in folders %}
+        <a href="/accounts/{{ account.id }}/emails?folder_id={{ folder.id }}"
+           class="folder-item {% if selected_folder and selected_folder.id == folder.id %}active{% endif %}">
+            {{ folder.folder_name }}
+        </a>
+        {% endfor %}
+        {% if not folders %}
+        <p class="empty-state">No folders. Run sync first.</p>
+        {% endif %}
+    </aside>
+
+    <section class="email-list-panel">
+        {% if selected_folder %}
+        <div class="email-toolbar">
+            <h3>{{ selected_folder.folder_name }}</h3>
+            <div class="bulk-bar hidden" id="bulk-bar">
+                <span id="bulk-count">0</span> selected:
+                <button class="btn btn-sm" onclick="bulkAction('mark_read')">Read</button>
+                <button class="btn btn-sm" onclick="bulkAction('mark_unread')">Unread</button>
+                <button class="btn btn-sm" onclick="bulkAction('star')">Star</button>
+                <button class="btn btn-sm btn-danger" onclick="bulkAction('delete')">Delete</button>
+                <button class="btn btn-sm" onclick="clearSelection()">Cancel</button>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="email-list" id="email-list">
+            {% for email in emails %}
+            <div class="email-row {% if not email.read_status %}unread{% endif %}"
+                 onclick="showEmail({{ email.id }})" data-email-id="{{ email.id }}">
+                <input type="checkbox" class="email-check" value="{{ email.id }}" onclick="event.stopPropagation(); updateBulkBar()">
+                <span class="email-star {% if email.starred %}starred{% endif %}" onclick="event.stopPropagation(); quickStar({{ email.id }}, this)">&#9733;</span>
+                <span class="email-sender">{{ email.sender[:40] }}</span>
+                <span class="email-subject">{{ email.subject or '(no subject)' }}</span>
+                {% if email.has_attachments %}<span class="attachment-icon">&#128206;</span>{% endif %}
+                <span class="email-date">{{ email.date[:16] }}</span>
+            </div>
+            {% endfor %}
+            {% if selected_folder and not emails %}
+            <p class="empty-state">No emails in this folder.</p>
+            {% elif not selected_folder %}
+            <p class="empty-state">Select a folder.</p>
+            {% endif %}
+        </div>
+        {% if selected_folder %}
+        <div id="load-more-wrap" class="load-more-wrap">
+            <button class="btn btn-sm" id="load-more-btn" onclick="loadMore()">Load more</button>
+        </div>
+        {% endif %}
+    </section>
+
+    <!-- Single email preview -->
+    <section id="email-preview" class="email-preview hidden">
+        <div class="preview-header">
+            <h3 id="preview-subject"></h3>
+            <div class="preview-actions">
+                <button class="btn btn-sm" onclick="toggleStar()" id="btn-star" title="Star">&#9734;</button>
+                <button class="btn btn-sm" onclick="showConversation()">Thread</button>
+                <button class="btn btn-sm" onclick="replyToEmail()">Reply</button>
+                <button class="btn btn-sm" onclick="forwardEmail()">Forward</button>
+                <button class="btn btn-sm btn-primary" onclick="createTaskFromEmail()">Task</button>
+                <button class="btn btn-sm" onclick="categorizeEmail()">AI</button>
+                <button class="btn btn-sm btn-danger" onclick="deleteCurrentEmail()">Delete</button>
+                <button class="btn btn-sm" onclick="closePreview()">Close</button>
+            </div>
+        </div>
+
+        <div id="ai-category" class="ai-category hidden">
+            <span class="badge" id="ai-cat-badge"></span>
+            <span id="ai-summary" class="muted"></span>
+            <div id="ai-actions"></div>
+        </div>
+
+        <div class="preview-meta">
+            <div><strong>From:</strong> <span id="preview-from"></span></div>
+            <div><strong>To:</strong> <span id="preview-to"></span></div>
+            <div><strong>Date:</strong> <span id="preview-date"></span></div>
+            <div id="preview-attach-row" class="hidden">
+                <strong>Attachments:</strong>
+                <div id="preview-attachments" class="attachment-list"></div>
+            </div>
+        </div>
+        <div id="preview-text" class="preview-body"></div>
+        <iframe id="preview-html" class="preview-iframe hidden" sandbox="allow-same-origin"></iframe>
+    </section>
+
+    <!-- Conversation view -->
+    <section id="conversation-view" class="email-preview hidden">
+        <div class="preview-header">
+            <h3 id="conv-subject"></h3>
+            <div class="preview-actions">
+                <button class="btn btn-sm" onclick="closeConversation()">Back</button>
+                <button class="btn btn-sm" onclick="replyToEmail()">Reply</button>
+            </div>
+        </div>
+        <div id="conv-messages" class="conv-messages"></div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const emailAccountId = {{ account.id }};
+const folderId = {{ selected_folder.id if selected_folder else 'null' }};
+let currentEmailId = null;
+let currentEmailData = null;
+let emailOffset = {{ emails | length }};
+const emailLimit = 50;
+
+/* --- Lazy loading --- */
+async function loadMore() {
+    if (!folderId) return;
+    const data = await api(`/api/accounts/${emailAccountId}/folders/${folderId}/emails?limit=${emailLimit}&offset=${emailOffset}`);
+    if (!data || !data.length) {
+        document.getElementById('load-more-btn').textContent = 'No more emails';
+        document.getElementById('load-more-btn').disabled = true;
+        return;
+    }
+    const list = document.getElementById('email-list');
+    data.forEach(email => {
+        const row = document.createElement('div');
+        row.className = 'email-row' + (email.read_status ? '' : ' unread');
+        row.setAttribute('data-email-id', email.id);
+        row.onclick = () => showEmail(email.id);
+        row.innerHTML = `
+            <span class="email-sender">${escHtml((email.sender||'').substring(0,40))}</span>
+            <span class="email-subject">${escHtml(email.subject || '(no subject)')}</span>
+            ${email.has_attachments ? '<span class="attachment-icon">&#128206;</span>' : ''}
+            <span class="email-date">${(email.date||'').substring(0,16)}</span>
+        `;
+        list.appendChild(row);
+    });
+    emailOffset += data.length;
+    if (data.length < emailLimit) {
+        document.getElementById('load-more-btn').textContent = 'No more emails';
+        document.getElementById('load-more-btn').disabled = true;
+    }
+}
+
+/* --- Single email preview --- */
+async function showEmail(id) {
+    currentEmailId = id;
+    const data = await api(`/api/emails/${id}`);
+    if (!data) return;
+    currentEmailData = data;
+
+    document.getElementById('conversation-view').classList.add('hidden');
+    document.getElementById('preview-subject').textContent = data.subject || '(no subject)';
+    document.getElementById('preview-from').textContent = data.sender;
+    document.getElementById('preview-to').textContent = data.recipient;
+    document.getElementById('preview-date').textContent = data.date;
+
+    // Attachments
+    const attachRow = document.getElementById('preview-attach-row');
+    if (data.has_attachments) {
+        attachRow.classList.remove('hidden');
+        const attResp = await api(`/api/emails/${id}/attachments`);
+        const attEl = document.getElementById('preview-attachments');
+        attEl.innerHTML = '';
+        if (attResp && attResp.length) {
+            attResp.forEach(att => {
+                const link = document.createElement('a');
+                link.href = `/api/attachments/${att.id}/download`;
+                link.className = 'attachment-link';
+                link.textContent = `${att.filename} (${(att.size / 1024).toFixed(1)} KB)`;
+                link.target = '_blank';
+                attEl.appendChild(link);
+            });
+        }
+    } else {
+        attachRow.classList.add('hidden');
+    }
+
+    document.getElementById('ai-category').classList.add('hidden');
+
+    const textEl = document.getElementById('preview-text');
+    const htmlEl = document.getElementById('preview-html');
+    if (data.html_content) {
+        textEl.classList.add('hidden');
+        htmlEl.classList.remove('hidden');
+        htmlEl.srcdoc = data.html_content;
+    } else {
+        htmlEl.classList.add('hidden');
+        textEl.classList.remove('hidden');
+        textEl.textContent = data.content || '';
+    }
+
+    document.getElementById('email-preview').classList.remove('hidden');
+    if (!data.read_status) await api(`/api/emails/${id}/read?read=true`, 'PUT');
+}
+
+function closePreview() {
+    document.getElementById('email-preview').classList.add('hidden');
+    currentEmailId = null;
+    currentEmailData = null;
+}
+
+/* --- Conversation view --- */
+async function showConversation() {
+    if (!currentEmailData || !currentEmailData.thread_id) {
+        toast('No thread for this email');
+        return;
+    }
+    const thread = await api(`/api/emails/thread/${encodeURIComponent(currentEmailData.thread_id)}?account_id=${emailAccountId}`);
+    if (!thread || thread.length < 2) {
+        toast('Single email, no conversation');
+        return;
+    }
+
+    document.getElementById('email-preview').classList.add('hidden');
+    document.getElementById('conv-subject').textContent = currentEmailData.subject || '(no subject)';
+
+    const container = document.getElementById('conv-messages');
+    container.innerHTML = '';
+
+    thread.forEach((msg, idx) => {
+        const el = document.createElement('div');
+        el.className = 'conv-message' + (idx === thread.length - 1 ? ' expanded' : ' collapsed');
+
+        const header = document.createElement('div');
+        header.className = 'conv-msg-header';
+        header.innerHTML = `
+            <strong>${escHtml((msg.sender||'').substring(0,40))}</strong>
+            <span class="muted">${(msg.date||'').substring(0,16)}</span>
+        `;
+        header.onclick = () => el.classList.toggle('collapsed');
+        el.appendChild(header);
+
+        const body = document.createElement('div');
+        body.className = 'conv-msg-body';
+        if (msg.html_content) {
+            const iframe = document.createElement('iframe');
+            iframe.className = 'preview-iframe';
+            iframe.sandbox = 'allow-same-origin';
+            iframe.srcdoc = msg.html_content;
+            body.appendChild(iframe);
+        } else {
+            body.textContent = msg.content || '';
+            body.style.whiteSpace = 'pre-wrap';
+        }
+        el.appendChild(body);
+
+        container.appendChild(el);
+    });
+
+    document.getElementById('conversation-view').classList.remove('hidden');
+}
+
+function closeConversation() {
+    document.getElementById('conversation-view').classList.add('hidden');
+    document.getElementById('email-preview').classList.remove('hidden');
+}
+
+/* --- Actions --- */
+async function createTaskFromEmail() {
+    if (!currentEmailId) return;
+    const resp = await api(`/api/tasks/from-email/${currentEmailId}`, 'POST');
+    if (resp) toast(`Task created: ${resp.task.title}`);
+}
+
+function replyToEmail() {
+    if (!currentEmailData) return;
+    let replyTo = currentEmailData.sender;
+    const match = replyTo.match(/<([^>]+)>/);
+    if (match) replyTo = match[1];
+    showCompose({
+        to: replyTo,
+        subject: 'Re: ' + (currentEmailData.subject || ''),
+        body: '\n\n--- Original ---\n' + (currentEmailData.content || ''),
+        account_id: emailAccountId,
+    });
+}
+
+async function categorizeEmail() {
+    if (!currentEmailId) return;
+    toast('Analyzing...');
+    const data = await api(`/api/emails/${currentEmailId}/categorize`);
+    if (!data) return;
+    document.getElementById('ai-cat-badge').textContent = data.category || 'general';
+    document.getElementById('ai-summary').textContent = data.summary || '';
+    const actionsEl = document.getElementById('ai-actions');
+    actionsEl.innerHTML = '';
+    (data.actions || []).forEach(a => {
+        const span = document.createElement('span');
+        span.className = 'ai-action-tag';
+        span.textContent = a;
+        actionsEl.appendChild(span);
+    });
+    document.getElementById('ai-category').classList.remove('hidden');
+}
+
+/* --- Star / Delete --- */
+async function toggleStar() {
+    if (!currentEmailId) return;
+    const resp = await api(`/api/emails/${currentEmailId}/star`, 'PUT');
+    if (resp) {
+        document.getElementById('btn-star').textContent = resp.starred ? '\u2605' : '\u2606';
+    }
+}
+
+async function quickStar(id, el) {
+    const resp = await api(`/api/emails/${id}/star`, 'PUT');
+    if (resp) {
+        el.classList.toggle('starred', resp.starred);
+    }
+}
+
+async function deleteCurrentEmail() {
+    if (!currentEmailId) return;
+    if (!confirm('Delete this email?')) return;
+    await api(`/api/emails/${currentEmailId}`, 'DELETE');
+    closePreview();
+    document.querySelector(`[data-email-id="${currentEmailId}"]`)?.remove();
+    toast('Email deleted');
+}
+
+/* --- Forward --- */
+function forwardEmail() {
+    if (!currentEmailData) return;
+    showCompose({
+        subject: 'Fwd: ' + (currentEmailData.subject || ''),
+        body: '\n\n--- Forwarded ---\nFrom: ' + currentEmailData.sender +
+              '\nDate: ' + currentEmailData.date +
+              '\n\n' + (currentEmailData.content || ''),
+        account_id: emailAccountId,
+    });
+}
+
+/* --- Multi-select / Bulk --- */
+function getSelectedIds() {
+    return [...document.querySelectorAll('.email-check:checked')].map(c => parseInt(c.value));
+}
+
+function updateBulkBar() {
+    const ids = getSelectedIds();
+    const bar = document.getElementById('bulk-bar');
+    if (ids.length > 0) {
+        bar.classList.remove('hidden');
+        document.getElementById('bulk-count').textContent = ids.length;
+    } else {
+        bar.classList.add('hidden');
+    }
+}
+
+function clearSelection() {
+    document.querySelectorAll('.email-check').forEach(c => c.checked = false);
+    updateBulkBar();
+}
+
+async function bulkAction(action) {
+    const ids = getSelectedIds();
+    if (!ids.length) return;
+    if (action === 'delete' && !confirm(`Delete ${ids.length} emails?`)) return;
+    await api('/api/emails/bulk', 'POST', { email_ids: ids, action });
+    toast(`${action}: ${ids.length} emails`);
+    location.reload();
+}
+</script>
+{% endblock %}

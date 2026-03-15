@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Personal Life OS{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'dark')</script>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-brand">
+                <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                <span class="sidebar-brand-text">Life OS</span>
+                <button class="sidebar-toggle" onclick="toggleSidebar()" title="Collapse">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="/" class="sidebar-nav-item" data-path="/">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+                    <span>Dashboard</span>
+                </a>
+                <a href="/tasks" class="sidebar-nav-item" data-path="/tasks">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 11l3 3 5-5"/></svg>
+                    <span>Board</span>
+                </a>
+                <a href="/calendar" class="sidebar-nav-item" data-path="/calendar">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                    <span>Calendar</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-section">
+                <div class="sidebar-section-title">Accounts</div>
+                {% if sidebar_accounts is defined %}
+                {% for item in sidebar_accounts %}
+                <div class="sidebar-account">
+                    <button class="sidebar-account-toggle" onclick="toggleAccount(this)">
+                        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+                        <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 5L2 7"/></svg>
+                        <span>{{ item.account.email }}</span>
+                        {% if item.unread %}<span class="sidebar-badge">{{ item.unread }}</span>{% endif %}
+                    </button>
+                    <div class="sidebar-account-children hidden">
+                        <a href="/accounts/{{ item.account.id }}/emails" class="sidebar-nav-item sub" data-path="/accounts/{{ item.account.id }}/emails">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/></svg>
+                            <span>Inbox</span>
+                        </a>
+                        <a href="/accounts/{{ item.account.id }}/rules" class="sidebar-nav-item sub" data-path="/accounts/{{ item.account.id }}/rules">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                            <span>Rules</span>
+                        </a>
+                        <button class="sidebar-nav-item sub sidebar-sync-btn" onclick="sidebarSync({{ item.account.id }})">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
+                            <span>Sync</span>
+                        </button>
+                    </div>
+                </div>
+                {% endfor %}
+                {% endif %}
+                <button class="sidebar-nav-item sidebar-add-account" onclick="showAddAccount()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <span>Add Account</span>
+                </button>
+            </div>
+
+            <div class="sidebar-footer">
+                {% if current_user is defined %}
+                <div class="sidebar-user">
+                    <svg class="sidebar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    <span>{{ current_user.username }}</span>
+                </div>
+                <a href="/settings" class="sidebar-nav-item" data-path="/settings">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+                    <span>Settings</span>
+                </a>
+                <button class="sidebar-nav-item" onclick="toggleTheme()" id="theme-toggle-btn">
+                    <svg id="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>
+                    <svg id="theme-icon-sun" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                    <span>Theme</span>
+                </button>
+                <button class="sidebar-nav-item" onclick="handleLogout()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    <span>Logout</span>
+                </button>
+                {% endif %}
+            </div>
+        </aside>
+
+        <!-- Mobile overlay -->
+        <div class="sidebar-overlay hidden" id="sidebar-overlay" onclick="toggleSidebar()"></div>
+
+        <!-- Main content -->
+        <div class="main-area">
+            <header class="topbar">
+                <button class="topbar-menu" onclick="toggleSidebar()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                </button>
+                <h2 class="topbar-title">{% block page_title %}Dashboard{% endblock %}</h2>
+                <div class="topbar-spacer"></div>
+                <div class="search-wrapper">
+                    <input type="text" class="search-input" id="global-search" placeholder="Search emails..." oninput="onSearch(this.value)">
+                    <div class="search-results hidden" id="search-results"></div>
+                </div>
+                <button class="btn btn-sm btn-primary" onclick="showCompose()">Compose</button>
+            </header>
+
+            <main class="content">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Add Account Modal -->
+    <div id="account-modal" class="modal hidden">
+        <div class="modal-content">
+            <h3>Add Account</h3>
+            <form id="account-form" onsubmit="submitAccount(event)">
+                <div class="form-group">
+                    <label>Email</label>
+                    <input type="email" id="acc-email" required placeholder="user@gmail.com">
+                </div>
+                <div class="form-group">
+                    <label>Password (App Password)</label>
+                    <input type="password" id="acc-password" required>
+                </div>
+                <div class="form-group">
+                    <label>IMAP Server (auto-detect if empty)</label>
+                    <input type="text" id="acc-server" placeholder="imap.gmail.com">
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">Add</button>
+                    <button type="button" class="btn" onclick="closeModal('account-modal')">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Compose Modal -->
+    <div id="compose-modal" class="modal hidden">
+        <div class="modal-content" style="max-width: 560px;">
+            <h3>Compose Email</h3>
+            <form id="compose-form" onsubmit="submitCompose(event)">
+                <div class="form-group">
+                    <label>From</label>
+                    <select id="compose-from">
+                        {% if sidebar_accounts is defined %}
+                        {% for item in sidebar_accounts %}
+                        <option value="{{ item.account.id }}">{{ item.account.email }}</option>
+                        {% endfor %}
+                        {% endif %}
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>To</label>
+                    <input type="email" id="compose-to" required>
+                </div>
+                <div class="form-group">
+                    <label>CC</label>
+                    <input type="text" id="compose-cc" placeholder="optional">
+                </div>
+                <div class="form-group">
+                    <label>Subject</label>
+                    <input type="text" id="compose-subject" required>
+                </div>
+                <div class="form-group">
+                    <label>Message</label>
+                    <textarea id="compose-body" rows="8" required></textarea>
+                </div>
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">Send</button>
+                    <button type="button" class="btn" onclick="closeModal('compose-modal')">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

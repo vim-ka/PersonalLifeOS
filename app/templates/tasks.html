@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% block title %}Board - Personal Life OS{% endblock %}
+{% block page_title %}Board{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Board</h1>
+    <button class="btn btn-primary" onclick="showAddTask()">+ Add Task</button>
+</div>
+
+<div class="kanban">
+    {% for status, label, color in [('open', 'Open', 'var(--primary)'), ('in_progress', 'In Progress', 'var(--warning)'), ('done', 'Done', 'var(--success)')] %}
+    <div class="kanban-column" data-status="{{ status }}">
+        <div class="kanban-column-header" style="border-top: 3px solid {{ color }}">
+            <span class="kanban-column-title">{{ label }}</span>
+            <span class="kanban-count">{{ columns[status] | length }}</span>
+        </div>
+        <div class="kanban-cards"
+             ondragover="onDragOver(event)"
+             ondrop="onDrop(event, '{{ status }}')"
+             data-status="{{ status }}">
+            {% for task in columns[status] %}
+            <div class="kanban-card priority-{{ task.priority }}"
+                 draggable="true"
+                 ondragstart="onDragStart(event, {{ task.id }})"
+                 data-id="{{ task.id }}">
+                <div class="kanban-card-header">
+                    <span class="kanban-card-title">{{ task.title }}</span>
+                    <button class="kanban-card-menu" onclick="toggleCardMenu(event, {{ task.id }})">&#8943;</button>
+                </div>
+                {% if task.description %}
+                <p class="kanban-card-desc">{{ task.description[:120] }}{% if task.description|length > 120 %}...{% endif %}</p>
+                {% endif %}
+                {% if task.subtasks %}
+                <div class="kanban-checklist">
+                    {% set done_count = task.subtasks | selectattr('done') | list | length %}
+                    <span class="muted">{{ done_count }}/{{ task.subtasks | length }} subtasks</span>
+                    <div class="checklist-bar">
+                        <div class="checklist-fill" style="width: {{ (done_count / task.subtasks|length * 100) if task.subtasks|length else 0 }}%"></div>
+                    </div>
+                </div>
+                {% endif %}
+                <div class="kanban-card-footer">
+                    <span class="badge badge-{{ task.priority }}">{{ task.priority }}</span>
+                    {% if task.deadline %}
+                    <span class="kanban-deadline">{{ task.deadline.strftime('%d.%m') }}</span>
+                    {% endif %}
+                    {% if task.source_email_id %}
+                    <span class="kanban-email-tag">email</span>
+                    {% endif %}
+                </div>
+                <div class="kanban-card-dropdown hidden" id="menu-{{ task.id }}">
+                    <button onclick="editTask({{ task.id }})">Edit</button>
+                    <button onclick="openSubtasks({{ task.id }})">Subtasks</button>
+                    <button class="danger" onclick="deleteTask({{ task.id }})">Delete</button>
+                </div>
+            </div>
+            {% endfor %}
+
+            {% if not columns[status] %}
+            <div class="kanban-empty">Drop tasks here</div>
+            {% endif %}
+        </div>
+    </div>
+    {% endfor %}
+</div>
+
+<!-- Add Task Modal -->
+<div id="task-modal" class="modal hidden">
+    <div class="modal-content">
+        <h3 id="modal-title">Add Task</h3>
+        <form id="task-form" onsubmit="submitTask(event)">
+            <input type="hidden" id="task-edit-id" value="">
+            <div class="form-group">
+                <label>Title</label>
+                <input type="text" id="task-title" required>
+            </div>
+            <div class="form-group">
+                <label>Description</label>
+                <textarea id="task-desc" rows="3"></textarea>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Priority</label>
+                    <select id="task-priority">
+                        <option value="low">Low</option>
+                        <option value="medium" selected>Medium</option>
+                        <option value="high">High</option>
+                        <option value="urgent">Urgent</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Deadline</label>
+                    <input type="date" id="task-deadline">
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Status</label>
+                <select id="task-status">
+                    <option value="open">Open</option>
+                    <option value="in_progress">In Progress</option>
+                    <option value="done">Done</option>
+                </select>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="button" class="btn" onclick="closeModal('task-modal')">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* Drag & Drop */
+let draggedTaskId = null;
+
+function onDragStart(e, taskId) {
+    draggedTaskId = taskId;
+    e.dataTransfer.effectAllowed = 'move';
+    e.target.classList.add('dragging');
+}
+
+function onDragOver(e) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    e.currentTarget.classList.add('drag-over');
+}
+
+document.addEventListener('dragend', () => {
+    document.querySelectorAll('.dragging').forEach(el => el.classList.remove('dragging'));
+    document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+});
+
+document.addEventListener('dragleave', (e) => {
+    if (e.target.classList && e.target.classList.contains('kanban-cards')) {
+        e.target.classList.remove('drag-over');
+    }
+});
+
+async function onDrop(e, newStatus) {
+    e.preventDefault();
+    e.currentTarget.classList.remove('drag-over');
+    if (!draggedTaskId) return;
+
+    await api(`/api/tasks/${draggedTaskId}`, 'PUT', { status: newStatus });
+    draggedTaskId = null;
+    location.reload();
+}
+
+/* Card menu */
+function toggleCardMenu(e, taskId) {
+    e.stopPropagation();
+    document.querySelectorAll('.kanban-card-dropdown').forEach(el => {
+        if (el.id !== `menu-${taskId}`) el.classList.add('hidden');
+    });
+    document.getElementById(`menu-${taskId}`).classList.toggle('hidden');
+}
+
+document.addEventListener('click', () => {
+    document.querySelectorAll('.kanban-card-dropdown').forEach(el => el.classList.add('hidden'));
+});
+
+/* CRUD */
+function showAddTask() {
+    document.getElementById('modal-title').textContent = 'Add Task';
+    document.getElementById('task-edit-id').value = '';
+    document.getElementById('task-title').value = '';
+    document.getElementById('task-desc').value = '';
+    document.getElementById('task-priority').value = 'medium';
+    document.getElementById('task-deadline').value = '';
+    document.getElementById('task-status').value = 'open';
+    document.getElementById('task-modal').classList.remove('hidden');
+}
+
+async function editTask(taskId) {
+    const task = await api(`/api/tasks/${taskId}`);
+    if (!task) return;
+    document.getElementById('modal-title').textContent = 'Edit Task';
+    document.getElementById('task-edit-id').value = taskId;
+    document.getElementById('task-title').value = task.title;
+    document.getElementById('task-desc').value = task.description || '';
+    document.getElementById('task-priority').value = task.priority;
+    document.getElementById('task-status').value = task.status;
+    document.getElementById('task-deadline').value = task.deadline ? task.deadline.slice(0, 10) : '';
+    document.getElementById('task-modal').classList.remove('hidden');
+}
+
+async function submitTask(e) {
+    e.preventDefault();
+    const editId = document.getElementById('task-edit-id').value;
+    const data = {
+        title: document.getElementById('task-title').value,
+        priority: document.getElementById('task-priority').value,
+        status: document.getElementById('task-status').value,
+    };
+    const desc = document.getElementById('task-desc').value;
+    const deadline = document.getElementById('task-deadline').value;
+    if (desc) data.description = desc;
+    if (deadline) data.deadline = deadline + 'T00:00:00';
+
+    if (editId) {
+        await api(`/api/tasks/${editId}`, 'PUT', data);
+        toast('Task updated');
+    } else {
+        await api('/api/tasks', 'POST', data);
+        toast('Task created');
+    }
+    location.reload();
+}
+
+async function deleteTask(id) {
+    if (!confirm('Delete this task?')) return;
+    await api(`/api/tasks/${id}`, 'DELETE');
+    toast('Task deleted');
+    location.reload();
+}
+
+/* Subtasks */
+let subtaskTaskId = null;
+
+async function openSubtasks(taskId) {
+    subtaskTaskId = taskId;
+    const subs = await api(`/api/tasks/${taskId}/subtasks`);
+    if (!subs) return;
+
+    let existing = document.getElementById('subtask-modal');
+    if (!existing) {
+        existing = document.createElement('div');
+        existing.id = 'subtask-modal';
+        existing.className = 'modal';
+        existing.onclick = (e) => { if (e.target === existing) existing.classList.add('hidden'); };
+        existing.innerHTML = `<div class="modal-content"><h3>Subtasks</h3><div id="subtask-list"></div>
+            <div style="display:flex;gap:8px;margin-top:12px;">
+                <input type="text" id="new-subtask" placeholder="Add subtask..." style="flex:1;padding:6px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--text);font-size:13px;">
+                <button class="btn btn-sm btn-primary" onclick="addSubtask()">Add</button>
+            </div>
+            <div class="form-actions"><button class="btn btn-sm" onclick="document.getElementById('subtask-modal').classList.add('hidden')">Close</button></div>
+        </div>`;
+        document.body.appendChild(existing);
+    }
+
+    const list = document.getElementById('subtask-list');
+    list.innerHTML = '';
+    subs.forEach(s => {
+        const item = document.createElement('div');
+        item.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px;';
+        item.innerHTML = `<input type="checkbox" ${s.done ? 'checked' : ''} onchange="toggleSubtask(${taskId},${s.id})" style="accent-color:var(--primary)">
+            <span style="${s.done ? 'text-decoration:line-through;color:var(--text-muted)' : ''}">${escHtml(s.title)}</span>
+            <button class="btn btn-sm btn-danger" style="margin-left:auto;padding:2px 6px;" onclick="delSubtask(${taskId},${s.id})">x</button>`;
+        list.appendChild(item);
+    });
+
+    existing.classList.remove('hidden');
+}
+
+async function addSubtask() {
+    const input = document.getElementById('new-subtask');
+    if (!input.value.trim()) return;
+    await api(`/api/tasks/${subtaskTaskId}/subtasks`, 'POST', { title: input.value });
+    input.value = '';
+    openSubtasks(subtaskTaskId);
+}
+
+async function toggleSubtask(taskId, subId) {
+    await api(`/api/tasks/${taskId}/subtasks/${subId}/toggle`, 'PUT');
+}
+
+async function delSubtask(taskId, subId) {
+    await api(`/api/tasks/${taskId}/subtasks/${subId}`, 'DELETE');
+    openSubtasks(taskId);
+}
+</script>
+{% endblock %}

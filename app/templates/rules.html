@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Rules - {{ account.email }}{% endblock %}
+{% block page_title %}Rules: {{ account.email }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>Attachment Rules</h1>
+    <button class="btn btn-primary" onclick="showAddRule()">+ Add Rule</button>
+</div>
+
+<div class="rules-list">
+    {% for rule in rules %}
+    <div class="card rule-card">
+        <div class="rule-header">
+            <strong>{{ rule.name }}</strong>
+            <span class="badge">{{ rule.files_count }} files</span>
+        </div>
+        <div class="rule-details">
+            {% if rule.sender_filter %}<div>Sender: <code>{{ rule.sender_filter }}</code></div>{% endif %}
+            {% if rule.subject_filter %}<div>Subject: <code>{{ rule.subject_filter }}</code></div>{% endif %}
+            <div>Save to: <code>{{ rule.save_path }}</code></div>
+            {% if rule.filename_template %}<div>Template: <code>{{ rule.filename_template }}</code></div>{% endif %}
+            {% if rule.use_date_folder %}<div>Date folders: enabled</div>{% endif %}
+        </div>
+        <div class="rule-actions">
+            <button class="btn btn-sm btn-danger" onclick="deleteRule({{ account.id }}, {{ rule.id }})">Delete</button>
+        </div>
+    </div>
+    {% endfor %}
+    {% if not rules %}
+    <p class="empty-state">No rules yet. Add rules to auto-save attachments.</p>
+    {% endif %}
+</div>
+
+<div id="rule-modal" class="modal hidden">
+    <div class="modal-content">
+        <h3>Add Rule</h3>
+        <form id="rule-form" onsubmit="submitRule(event)">
+            <div class="form-group">
+                <label>Name</label>
+                <input type="text" id="rule-name" required>
+            </div>
+            <div class="form-group">
+                <label>Sender Filter (e.g. *@domain.com)</label>
+                <input type="text" id="rule-sender" placeholder="*@example.com">
+            </div>
+            <div class="form-group">
+                <label>Subject Filter</label>
+                <input type="text" id="rule-subject" placeholder="*report*">
+            </div>
+            <div class="form-group">
+                <label>Save Path</label>
+                <input type="text" id="rule-path" required placeholder="/path/to/save">
+            </div>
+            <div class="form-group">
+                <label>Filename Template (YYYY, YY, MM, DD)</label>
+                <input type="text" id="rule-template" placeholder="Report_MMYY">
+            </div>
+            <div class="form-group">
+                <label><input type="checkbox" id="rule-datefolder"> Create date subfolders (YYMM)</label>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Add</button>
+                <button type="button" class="btn" onclick="closeModal('rule-modal')">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const accountId = {{ account.id }};
+
+function showAddRule() { document.getElementById('rule-modal').classList.remove('hidden'); }
+
+async function submitRule(e) {
+    e.preventDefault();
+    const data = {
+        name: document.getElementById('rule-name').value,
+        save_path: document.getElementById('rule-path').value,
+    };
+    const sender = document.getElementById('rule-sender').value;
+    const subject = document.getElementById('rule-subject').value;
+    const template = document.getElementById('rule-template').value;
+    if (sender) data.sender_filter = sender;
+    if (subject) data.subject_filter = subject;
+    if (template) data.filename_template = template;
+    data.use_date_folder = document.getElementById('rule-datefolder').checked;
+
+    const resp = await api(`/api/accounts/${accountId}/rules`, 'POST', data);
+    if (resp) { toast('Rule added'); location.reload(); }
+}
+
+async function deleteRule(accId, ruleId) {
+    if (!confirm('Delete this rule?')) return;
+    await api(`/api/accounts/${accId}/rules/${ruleId}`, 'DELETE');
+    toast('Rule deleted'); location.reload();
+}
+</script>
+{% endblock %}

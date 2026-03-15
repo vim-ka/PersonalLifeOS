@@ -1,0 +1,402 @@
+{% extends "base.html" %}
+{% block title %}Calendar - Personal Life OS{% endblock %}
+{% block page_title %}Calendar{% endblock %}
+
+{% block content %}
+<div class="cal-toolbar">
+    <div class="cal-toolbar-left">
+        <button class="btn btn-sm" onclick="calNav(-1)">&larr;</button>
+        <button class="btn btn-sm" onclick="calToday()">Today</button>
+        <button class="btn btn-sm" onclick="calNav(1)">&rarr;</button>
+        <span class="cal-title" id="cal-title"></span>
+    </div>
+    <div class="cal-toolbar-right">
+        <button class="btn btn-sm" id="btn-month" onclick="setView('month')">Month</button>
+        <button class="btn btn-sm" id="btn-week" onclick="setView('week')">Week</button>
+        <button class="btn btn-sm btn-primary" onclick="showAddEvent()">+ Event</button>
+    </div>
+</div>
+
+<!-- Month View -->
+<div id="month-view" class="cal-month">
+    <div class="cal-weekdays">
+        <div>Mon</div><div>Tue</div><div>Wed</div><div>Thu</div><div>Fri</div><div>Sat</div><div>Sun</div>
+    </div>
+    <div class="cal-grid" id="cal-grid"></div>
+</div>
+
+<!-- Week View -->
+<div id="week-view" class="cal-week hidden">
+    <div class="cal-week-header" id="cal-week-header"></div>
+    <div class="cal-week-body" id="cal-week-body"></div>
+</div>
+
+<!-- Event Modal -->
+<div id="event-modal" class="modal hidden">
+    <div class="modal-content">
+        <h3 id="event-modal-title">Add Event</h3>
+        <form id="event-form" onsubmit="submitEvent(event)">
+            <input type="hidden" id="ev-edit-id" value="">
+            <div class="form-group">
+                <label>Title</label>
+                <input type="text" id="ev-title" required>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Start</label>
+                    <input type="datetime-local" id="ev-start" required>
+                </div>
+                <div class="form-group">
+                    <label>End</label>
+                    <input type="datetime-local" id="ev-end">
+                </div>
+            </div>
+            <div class="form-group">
+                <label><input type="checkbox" id="ev-allday"> All day</label>
+            </div>
+            <div class="form-group">
+                <label>Location</label>
+                <input type="text" id="ev-location">
+            </div>
+            <div class="form-group">
+                <label>Description</label>
+                <textarea id="ev-desc" rows="2"></textarea>
+            </div>
+            <div class="form-group">
+                <label>Calendar</label>
+                <select id="ev-calendar">
+                    {% for ca in calendar_accounts %}
+                    <option value="{{ ca.id }}">{{ ca.name }}</option>
+                    {% endfor %}
+                    {% if not calendar_accounts %}
+                    <option disabled>No calendars — add one first</option>
+                    {% endif %}
+                </select>
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="button" class="btn" onclick="closeModal('event-modal')">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Event Detail Modal -->
+<div id="event-detail" class="modal hidden">
+    <div class="modal-content">
+        <h3 id="detail-title"></h3>
+        <div class="preview-meta">
+            <div><strong>When:</strong> <span id="detail-when"></span></div>
+            <div id="detail-location-row"><strong>Where:</strong> <span id="detail-location"></span></div>
+            <div id="detail-desc-row"><strong>Notes:</strong></div>
+        </div>
+        <p id="detail-desc" class="task-desc"></p>
+        <div class="form-actions">
+            <button class="btn btn-danger btn-sm" id="detail-delete-btn" onclick="deleteEventDetail()">Delete</button>
+            <button class="btn btn-sm" onclick="closeModal('event-detail')">Close</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentView = 'month';
+let viewDate = new Date();
+let events = [];
+let detailEventId = null;
+let detailEventType = null;
+let draggedEventId = null;
+
+const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+
+function pad(n) { return n < 10 ? '0' + n : '' + n; }
+
+function dateStr(d) { return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+
+function setView(v) {
+    currentView = v;
+    document.getElementById('month-view').classList.toggle('hidden', v !== 'month');
+    document.getElementById('week-view').classList.toggle('hidden', v !== 'week');
+    document.getElementById('btn-month').classList.toggle('active', v === 'month');
+    document.getElementById('btn-week').classList.toggle('active', v === 'week');
+    render();
+}
+
+function calNav(dir) {
+    if (currentView === 'month') {
+        viewDate.setMonth(viewDate.getMonth() + dir);
+    } else {
+        viewDate.setDate(viewDate.getDate() + dir * 7);
+    }
+    render();
+}
+
+function calToday() { viewDate = new Date(); render(); }
+
+async function fetchEvents(start, end) {
+    const resp = await api(`/api/calendar/events?start=${start}&end=${end}`);
+    return resp || [];
+}
+
+async function render() {
+    if (currentView === 'month') await renderMonth();
+    else await renderWeek();
+}
+
+async function renderMonth() {
+    const y = viewDate.getFullYear(), m = viewDate.getMonth();
+    document.getElementById('cal-title').textContent =
+        viewDate.toLocaleDateString('en', { month: 'long', year: 'numeric' });
+
+    const first = new Date(y, m, 1);
+    const last = new Date(y, m + 1, 0);
+    let startDay = (first.getDay() + 6) % 7; // Mon=0
+
+    const rangeStart = new Date(y, m, 1 - startDay);
+    const totalCells = Math.ceil((startDay + last.getDate()) / 7) * 7;
+    const rangeEnd = new Date(rangeStart);
+    rangeEnd.setDate(rangeEnd.getDate() + totalCells);
+
+    events = await fetchEvents(dateStr(rangeStart), dateStr(rangeEnd));
+
+    const grid = document.getElementById('cal-grid');
+    grid.innerHTML = '';
+    grid.style.gridTemplateRows = `repeat(${totalCells / 7}, 1fr)`;
+
+    const today = dateStr(new Date());
+
+    for (let i = 0; i < totalCells; i++) {
+        const d = new Date(rangeStart);
+        d.setDate(d.getDate() + i);
+        const ds = dateStr(d);
+
+        const cell = document.createElement('div');
+        cell.className = 'cal-cell';
+        if (d.getMonth() !== m) cell.classList.add('other-month');
+        if (ds === today) cell.classList.add('today');
+        cell.onclick = () => { quickAddDate(ds); };
+
+        const dayNum = document.createElement('div');
+        dayNum.className = 'cal-day-num';
+        dayNum.textContent = d.getDate();
+        cell.appendChild(dayNum);
+
+        const dayEvents = events.filter(e => {
+            const es = e.start_time.slice(0, 10);
+            return es === ds;
+        });
+
+        const maxShow = 3;
+        dayEvents.slice(0, maxShow).forEach(ev => {
+            const pill = document.createElement('div');
+            pill.className = 'cal-event-pill';
+            pill.style.borderLeftColor = ev.color;
+            pill.textContent = ev.title;
+            if (ev.type === 'task') pill.classList.add('cal-task-pill');
+            pill.onclick = (e) => { e.stopPropagation(); showEventDetail(ev); };
+            cell.appendChild(pill);
+        });
+
+        if (dayEvents.length > maxShow) {
+            const more = document.createElement('div');
+            more.className = 'cal-more';
+            more.textContent = `+${dayEvents.length - maxShow} more`;
+            cell.appendChild(more);
+        }
+
+        grid.appendChild(cell);
+    }
+}
+
+async function renderWeek() {
+    const d = new Date(viewDate);
+    const dayOfWeek = (d.getDay() + 6) % 7;
+    const weekStart = new Date(d);
+    weekStart.setDate(d.getDate() - dayOfWeek);
+    const weekEnd = new Date(weekStart);
+    weekEnd.setDate(weekStart.getDate() + 7);
+
+    const startStr = dateStr(weekStart);
+    const endStr = dateStr(weekEnd);
+    document.getElementById('cal-title').textContent =
+        `${weekStart.toLocaleDateString('en', {month:'short',day:'numeric'})} — ${new Date(weekEnd-86400000).toLocaleDateString('en', {month:'short',day:'numeric',year:'numeric'})}`;
+
+    events = await fetchEvents(startStr, endStr);
+
+    // Header
+    const header = document.getElementById('cal-week-header');
+    header.innerHTML = '<div class="cal-week-time-col"></div>';
+    const today = dateStr(new Date());
+    for (let i = 0; i < 7; i++) {
+        const dd = new Date(weekStart);
+        dd.setDate(weekStart.getDate() + i);
+        const ds = dateStr(dd);
+        const col = document.createElement('div');
+        col.className = 'cal-week-day-header' + (ds === today ? ' today' : '');
+        col.textContent = DAYS[i] + ' ' + dd.getDate();
+        header.appendChild(col);
+    }
+
+    // Body: hours 0-23
+    const body = document.getElementById('cal-week-body');
+    body.innerHTML = '';
+    for (let h = 0; h < 24; h++) {
+        const row = document.createElement('div');
+        row.className = 'cal-week-row';
+
+        const timeLabel = document.createElement('div');
+        timeLabel.className = 'cal-week-time-col';
+        timeLabel.textContent = pad(h) + ':00';
+        row.appendChild(timeLabel);
+
+        for (let i = 0; i < 7; i++) {
+            const dd = new Date(weekStart);
+            dd.setDate(weekStart.getDate() + i);
+            const ds = dateStr(dd);
+
+            const slot = document.createElement('div');
+            slot.className = 'cal-week-slot';
+            slot.dataset.date = ds;
+            slot.dataset.hour = h;
+            slot.onclick = () => { quickAddDateTime(ds, h); };
+            slot.ondragover = (e) => { e.preventDefault(); slot.classList.add('drag-over'); };
+            slot.ondragleave = () => { slot.classList.remove('drag-over'); };
+            slot.ondrop = (e) => { e.preventDefault(); slot.classList.remove('drag-over'); dropEvent(ds, h); };
+
+            const hourEvents = events.filter(e => {
+                const es = e.start_time.slice(0, 10);
+                if (es !== ds) return false;
+                if (e.all_day) return h === 0;
+                const eh = parseInt(e.start_time.slice(11, 13));
+                return eh === h;
+            });
+
+            hourEvents.forEach(ev => {
+                const pill = document.createElement('div');
+                pill.className = 'cal-event-pill';
+                pill.style.borderLeftColor = ev.color;
+                pill.textContent = ev.title;
+                if (ev.type === 'task') pill.classList.add('cal-task-pill');
+                if (ev.type === 'event') {
+                    pill.draggable = true;
+                    pill.ondragstart = (e) => { draggedEventId = ev.id; e.stopPropagation(); };
+                }
+                pill.onclick = (e) => { e.stopPropagation(); showEventDetail(ev); };
+                slot.appendChild(pill);
+            });
+
+            row.appendChild(slot);
+        }
+        body.appendChild(row);
+    }
+}
+
+// --- Drag & Drop (week view) ---
+async function dropEvent(date, hour) {
+    if (!draggedEventId) return;
+    const newStart = `${date}T${pad(hour)}:00:00`;
+    const newEnd = `${date}T${pad(hour + 1)}:00:00`;
+    await api(`/api/calendar/events/${draggedEventId}`, 'PUT', {
+        start_time: newStart,
+        end_time: newEnd,
+    });
+    draggedEventId = null;
+    toast('Event moved');
+    render();
+}
+
+// --- Event CRUD ---
+
+function showAddEvent(dateStr) {
+    document.getElementById('event-modal-title').textContent = 'Add Event';
+    document.getElementById('ev-edit-id').value = '';
+    document.getElementById('ev-title').value = '';
+    document.getElementById('ev-start').value = '';
+    document.getElementById('ev-end').value = '';
+    document.getElementById('ev-allday').checked = false;
+    document.getElementById('ev-location').value = '';
+    document.getElementById('ev-desc').value = '';
+    document.getElementById('event-modal').classList.remove('hidden');
+}
+
+function quickAddDate(ds) {
+    showAddEvent();
+    document.getElementById('ev-start').value = ds + 'T09:00';
+    document.getElementById('ev-end').value = ds + 'T10:00';
+}
+
+function quickAddDateTime(ds, hour) {
+    showAddEvent();
+    document.getElementById('ev-start').value = ds + 'T' + pad(hour) + ':00';
+    document.getElementById('ev-end').value = ds + 'T' + pad(hour + 1) + ':00';
+}
+
+async function submitEvent(e) {
+    e.preventDefault();
+    const editId = document.getElementById('ev-edit-id').value;
+    const data = {
+        title: document.getElementById('ev-title').value,
+        start_time: document.getElementById('ev-start').value + ':00',
+        all_day: document.getElementById('ev-allday').checked,
+    };
+    const end = document.getElementById('ev-end').value;
+    if (end) data.end_time = end + ':00';
+    const loc = document.getElementById('ev-location').value;
+    if (loc) data.location = loc;
+    const desc = document.getElementById('ev-desc').value;
+    if (desc) data.description = desc;
+
+    const calId = document.getElementById('ev-calendar').value;
+    if (calId) data.calendar_account_id = parseInt(calId);
+
+    if (editId) {
+        await api(`/api/calendar/events/${editId}`, 'PUT', data);
+        toast('Event updated');
+    } else {
+        await api('/api/calendar/events', 'POST', data);
+        toast('Event created');
+    }
+    closeModal('event-modal');
+    render();
+}
+
+function showEventDetail(ev) {
+    detailEventId = ev.id;
+    detailEventType = ev.type;
+    document.getElementById('detail-title').textContent = ev.title;
+
+    const start = new Date(ev.start_time);
+    let when = start.toLocaleDateString('en', {weekday:'short',month:'short',day:'numeric'});
+    if (!ev.all_day) when += ' ' + start.toLocaleTimeString('en', {hour:'2-digit',minute:'2-digit'});
+    if (ev.end_time) {
+        const end = new Date(ev.end_time);
+        when += ' — ' + end.toLocaleTimeString('en', {hour:'2-digit',minute:'2-digit'});
+    }
+    document.getElementById('detail-when').textContent = when;
+
+    const locRow = document.getElementById('detail-location-row');
+    if (ev.location) { locRow.classList.remove('hidden'); document.getElementById('detail-location').textContent = ev.location; }
+    else locRow.classList.add('hidden');
+
+    document.getElementById('detail-desc').textContent = ev.description || '';
+    document.getElementById('detail-delete-btn').classList.toggle('hidden', ev.type === 'task');
+
+    document.getElementById('event-detail').classList.remove('hidden');
+}
+
+async function deleteEventDetail() {
+    if (!detailEventId || detailEventType === 'task') return;
+    if (!confirm('Delete this event?')) return;
+    await api(`/api/calendar/events/${detailEventId}`, 'DELETE');
+    closeModal('event-detail');
+    toast('Event deleted');
+    render();
+}
+
+// Init
+document.addEventListener('DOMContentLoaded', () => {
+    setView('month');
+});
+</script>
+{% endblock %}

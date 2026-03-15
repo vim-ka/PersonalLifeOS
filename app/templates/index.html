@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - Personal Life OS{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<!-- Stats row -->
+<div class="stats-row">
+    <div class="stat-card">
+        <div class="stat-value">{{ stats.total_emails }}</div>
+        <div class="stat-label">Emails</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ stats.unread_emails }}</div>
+        <div class="stat-label">Unread</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ stats.open_tasks }}</div>
+        <div class="stat-label">Open Tasks</div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-value">{{ stats.events_today }}</div>
+        <div class="stat-label">Events Today</div>
+    </div>
+</div>
+
+<div class="dashboard">
+    <!-- Upcoming deadlines -->
+    <section class="card">
+        <div class="card-header">
+            <h2>Upcoming Deadlines</h2>
+        </div>
+        {% if deadlines %}
+            {% for task in deadlines %}
+            <div class="deadline-item">
+                <div class="deadline-info">
+                    <span class="badge badge-{{ task.priority }}">{{ task.priority }}</span>
+                    <span class="task-title">{{ task.title }}</span>
+                </div>
+                <span class="deadline-date {% if task._is_overdue %}overdue{% endif %}">
+                    {{ task.deadline.strftime('%d.%m.%Y') }}
+                    {% if task._is_today %}<span class="badge badge-urgent">TODAY</span>{% endif %}
+                    {% if task._is_overdue %}<span class="badge badge-urgent">OVERDUE</span>{% endif %}
+                </span>
+            </div>
+            {% endfor %}
+        {% else %}
+            <p class="empty-state">No upcoming deadlines</p>
+        {% endif %}
+    </section>
+
+    <!-- Open tasks -->
+    <section class="card">
+        <div class="card-header">
+            <h2>Open Tasks</h2>
+            <a href="/tasks" class="btn btn-sm">View Board</a>
+        </div>
+        {% if tasks %}
+            {% for task in tasks[:8] %}
+            <div class="task-item priority-{{ task.priority }}">
+                <span class="task-title">{{ task.title }}</span>
+                <span class="badge badge-{{ task.priority }}">{{ task.priority }}</span>
+            </div>
+            {% endfor %}
+        {% else %}
+            <p class="empty-state">No open tasks</p>
+        {% endif %}
+    </section>
+
+    <!-- Recent emails -->
+    <section class="card">
+        <div class="card-header">
+            <h2>Recent Emails</h2>
+        </div>
+        {% if recent_emails %}
+            {% for email in recent_emails %}
+            <div class="task-item">
+                {% if email.starred %}<span style="color: var(--warning)">&#9733;</span>{% endif %}
+                <span class="task-title">{{ email.sender[:30] }} — {{ email.subject or '(no subject)' }}</span>
+                <span class="muted">{{ email.date[:10] }}</span>
+            </div>
+            {% endfor %}
+        {% else %}
+            <p class="empty-state">No emails yet. Sync an account.</p>
+        {% endif %}
+    </section>
+
+    <!-- Quick export -->
+    <section class="card">
+        <div class="card-header">
+            <h2>Export Data</h2>
+        </div>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <a href="/api/export/tasks/csv" class="btn btn-sm">Tasks CSV</a>
+            <a href="/api/export/tasks/json" class="btn btn-sm">Tasks JSON</a>
+            <a href="/api/export/emails/json" class="btn btn-sm">Emails JSON</a>
+        </div>
+    </section>
+</div>
+
+<!-- Browser notification permission -->
+<script>
+if ('Notification' in window && Notification.permission === 'default') {
+    // Ask for notification permission after first interaction
+    document.addEventListener('click', function askPerm() {
+        Notification.requestPermission();
+        document.removeEventListener('click', askPerm);
+    }, { once: true });
+}
+
+// Check deadlines and show browser notifications
+function checkDeadlineNotifications() {
+    const deadlines = {{ deadlines_json | safe }};
+    const now = new Date();
+    deadlines.forEach(d => {
+        const dl = new Date(d.deadline);
+        const diff = (dl - now) / (1000 * 60 * 60); // hours
+        if (diff > 0 && diff < 24 && Notification.permission === 'granted') {
+            new Notification('Deadline approaching', {
+                body: `"${d.title}" is due ${dl.toLocaleDateString()}`,
+                icon: '/static/css/style.css', // placeholder
+            });
+        }
+    });
+}
+
+if ('Notification' in window && Notification.permission === 'granted') {
+    // Check once on page load
+    checkDeadlineNotifications();
+}
+</script>
+{% endblock %}

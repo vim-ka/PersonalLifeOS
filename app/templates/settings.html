@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+{% block title %}Settings - Personal Life OS{% endblock %}
+{% block page_title %}Settings{% endblock %}
+
+{% block content %}
+<div class="settings-grid">
+    <section class="card">
+        <h3>Profile</h3>
+        <form onsubmit="updateProfile(event)">
+            <div class="form-group">
+                <label>Username</label>
+                <input type="text" id="set-username" value="{{ current_user.username }}">
+            </div>
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" id="set-email" value="{{ current_user.email }}">
+            </div>
+            <button type="submit" class="btn btn-primary">Save</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h3>Change Password</h3>
+        <form onsubmit="changePassword(event)">
+            <div class="form-group">
+                <label>Current Password</label>
+                <input type="password" id="set-current-pw" required>
+            </div>
+            <div class="form-group">
+                <label>New Password</label>
+                <input type="password" id="set-new-pw" required minlength="4">
+            </div>
+            <button type="submit" class="btn btn-primary">Change Password</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h3>Email Accounts</h3>
+        <div id="settings-accounts">
+            {% for item in sidebar_accounts %}
+            <div class="settings-account-row">
+                <div>
+                    <strong>{{ item.account.email }}</strong>
+                    <span class="muted">{{ item.account.imap_server }}</span>
+                </div>
+                <div class="settings-account-actions">
+                    <button class="btn btn-sm" onclick="editAccount({{ item.account.id }}, '{{ item.account.email }}', '{{ item.account.imap_server }}')">Edit</button>
+                    <button class="btn btn-sm btn-danger" onclick="deleteAccountSetting({{ item.account.id }})">Delete</button>
+                </div>
+            </div>
+            {% endfor %}
+            {% if not sidebar_accounts %}
+            <p class="empty-state">No email accounts</p>
+            {% endif %}
+        </div>
+        <button class="btn btn-sm" style="margin-top: 12px;" onclick="showAddAccount()">+ Add Account</button>
+    </section>
+
+    <section class="card">
+        <h3>Calendar Connections</h3>
+        <div id="settings-calendars">
+            {% for cal in calendar_accounts %}
+            <div class="settings-account-row">
+                <div>
+                    <span class="cal-color-dot" style="background: {{ cal.color }}"></span>
+                    <strong>{{ cal.name }}</strong>
+                    <span class="badge">{{ cal.provider_type }}</span>
+                </div>
+                <button class="btn btn-sm btn-danger" onclick="deleteCalAccount({{ cal.id }})">Delete</button>
+            </div>
+            {% endfor %}
+            {% if not calendar_accounts %}
+            <p class="empty-state">No calendar connections</p>
+            {% endif %}
+        </div>
+    </section>
+
+    <section class="card">
+        <h3>About</h3>
+        <p class="muted">Personal Life OS v0.1.0</p>
+        <p class="muted">Auto-sync interval: {{ sync_interval }} min</p>
+    </section>
+</div>
+<!-- Edit Account Modal -->
+<div id="edit-account-modal" class="modal hidden">
+    <div class="modal-content">
+        <h3>Edit Account</h3>
+        <form onsubmit="submitEditAccount(event)">
+            <input type="hidden" id="edit-acc-id">
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" id="edit-acc-email" required>
+            </div>
+            <div class="form-group">
+                <label>IMAP Server</label>
+                <input type="text" id="edit-acc-server" required>
+            </div>
+            <div class="form-group">
+                <label>New Password (leave empty to keep current)</label>
+                <input type="password" id="edit-acc-password">
+            </div>
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Save</button>
+                <button type="button" class="btn" onclick="closeModal('edit-account-modal')">Cancel</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function updateProfile(e) {
+    e.preventDefault();
+    const resp = await api('/api/settings/profile', 'PUT', {
+        username: document.getElementById('set-username').value,
+        email: document.getElementById('set-email').value,
+    });
+    if (resp) toast('Profile updated');
+}
+
+async function changePassword(e) {
+    e.preventDefault();
+    const resp = await api('/api/settings/password', 'PUT', {
+        current_password: document.getElementById('set-current-pw').value,
+        new_password: document.getElementById('set-new-pw').value,
+    });
+    if (resp) {
+        toast('Password changed');
+        document.getElementById('set-current-pw').value = '';
+        document.getElementById('set-new-pw').value = '';
+    }
+}
+
+async function deleteAccountSetting(id) {
+    if (!confirm('Delete this account and all its data?')) return;
+    await api(`/api/accounts/${id}`, 'DELETE');
+    toast('Account deleted');
+    location.reload();
+}
+
+async function deleteCalAccount(id) {
+    if (!confirm('Delete this calendar connection?')) return;
+    await api(`/api/calendar/accounts/${id}`, 'DELETE');
+    toast('Calendar removed');
+    location.reload();
+}
+
+function editAccount(id, email, server) {
+    document.getElementById('edit-acc-id').value = id;
+    document.getElementById('edit-acc-email').value = email;
+    document.getElementById('edit-acc-server').value = server;
+    document.getElementById('edit-acc-password').value = '';
+    document.getElementById('edit-account-modal').classList.remove('hidden');
+}
+
+async function submitEditAccount(e) {
+    e.preventDefault();
+    const id = document.getElementById('edit-acc-id').value;
+    const data = {
+        email: document.getElementById('edit-acc-email').value,
+        imap_server: document.getElementById('edit-acc-server').value,
+    };
+    const pw = document.getElementById('edit-acc-password').value;
+    if (pw) data.password = pw;
+
+    const resp = await api(`/api/accounts/${id}`, 'PUT', data);
+    if (resp) {
+        toast('Account updated');
+        location.reload();
+    }
+}
+</script>
+{% endblock %}
